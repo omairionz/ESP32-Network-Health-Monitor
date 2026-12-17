@@ -1,20 +1,16 @@
-#include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
 #include <U8g2lib.h>
 #include <WiFi.h>
-#include "secrets.h"
+#include "secrets.h" // contains WiFi SSID and password
+#include <ESPping.h>
 
 // -------- OLED 1: Hardware I2C ---------
-TwoWire I2C_1 = TwoWire(0);
-Adafruit_SSD1306 oled1(128, 64, &I2C_1, -1);
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled1(U8G2_R0, /* reset=*/ U8X8_PIN_NONE, /* clock=*/ 22, /* data=*/ 21);
 
-// ------- OLED 2: Second hardware I2C ---------
-TwoWire I2C_2 = TwoWire(1);
-Adafruit_SSD1306 oled2(128, 64, &I2C_2, -1);
+// ------- OLED 2: Software I2C ---------
+U8G2_SSD1306_128X64_NONAME_F_SW_I2C oled2(U8G2_R0, 19 /*SCL*/, 18/*SDA*/, U8X8_PIN_NONE);
 
 // ------- OLED 3: Software I2C ---------
-U8G2_SSD1306_128X64_NONAME_F_SW_I2C oled3(U8G2_R0, 33 /*SDA*/, 32 /*SCL*/, U8X8_PIN_NONE);
+U8G2_SSD1306_128X64_NONAME_F_SW_I2C oled3(U8G2_R0, 33 /*SCL*/, 32 /*SDA*/, U8X8_PIN_NONE);
 
 //-------- LED + Button pin declarations ---------
 const int GREEN_LED  = 25;
@@ -45,6 +41,10 @@ unsigned long lastScreen1 = 0;
 unsigned long lastScreen2 = 333;
 unsigned long lastScreen3 = 666;
 unsigned long lastLedUpdate = 0;
+
+// ---------------- Ping -------------------
+bool ok = Ping.ping(WiFi.gatewayIP(), 1);   // send 1 ping; true if a reply came back
+float ms = Ping.averageTime();               // round-trip time in milliseconds (latency)
 
 // ============== HELPER METHODS ================
 
@@ -110,7 +110,7 @@ void printNetworkReport() {
 
 // ================ WIFI ===================
 void startWiFi(){
-  WiFi.setHostname("Omair's ESP-32");
+  WiFi.setHostname("omair-esp-32");
   WiFi.mode(WIFI_STA); //station mode: only join network; DO NOT create one
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   lastReconnectAttempt = millis();
@@ -119,27 +119,27 @@ void startWiFi(){
 
 // check connections and disconnections and reattmpt connection if failure is present
 void checkWiFi(){
-  bool connected = (WiFi.status() == WL_CONNECTED); // true if connected to WIFI
-  
-  //just connected for the first time
+  bool connected = (WiFi.status() == WL_CONNECTED);
+
+  //connecting for the first time
   if(connected && !wasConnected){
     connectedSince = millis();
-    Serial.println("WiFi connected successfully!");
     printNetworkReport();
+    Serial.println("WiFi connected successfully!");
   }
 
-  //Just disconnected
+  //just disconnected
   if(!connected && wasConnected){
     disconnectCount++;
     lastReconnectAttempt = millis();
-    Serial.println("WiFi connection lost");
+    Serial.println("WiFi connection lost!");
   }
 
   wasConnected = connected;
-  
-  // Still offline: try again every RECONNECT_INTERVAL_MS
-  if (!connected && millis() - lastReconnectAttempt >= RECONNECT_INTERVAL_MS) {
-    Serial.println("Still offline - retrying Wi-Fi...");
+
+  //continues to remain disconnected. Will retry wifi connection attempt
+  if(!connected && (millis() - lastReconnectAttempt) >= RECONNECT_INTERVAL_MS){
+    Serial.println("Still offline. Attempting to reconnect...");
     WiFi.disconnect();
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     lastReconnectAttempt = millis();
@@ -150,7 +150,7 @@ void checkWiFi(){
 void updateLeds() {
   if (WiFi.status() != WL_CONNECTED) {
     showLed(2); //RED
-  } else if (WiFi.RSSI() < WEAK_SIGNAL_DBM) {
+  } else if (WiFi.RSSI() < WEAK_SIGNAL_DBM) { // below -70 dBm
     showLed(1); //YELLOW
   } else {
     showLed(0); //GREEN
@@ -161,74 +161,121 @@ void updateLeds() {
 
 // OLED 1: connection status and signal strength
 void drawScreen1() {
-  wl_status_t status = WiFi.status();
+  oled1.clearBuffer();
 
-  oled1.clearDisplay();
-  oled1.setTextSize(2);
-  oled1.setCursor(0, 0);
-  oled1.println("WI-FI");          // header fills the yellow strip
+  // Title
+  oled1.setFont(u8g2_font_ncenB14_tr);
+  oled1.setCursor(0, 14);
+  oled1.print("WI-FI");
 
-  oled1.setTextSize(1);
-  oled1.setCursor(0, 20);
-  oled1.println(statusText(status));
+  // Information
+  oled1.setFont(u8g2_font_6x10_tf);
+
+  oled1.setCursor(0, 27);
+  oled1.print("Status: ");
+  oled1.print(statusText(WiFi.status()));
+
+  oled1.setCursor(0, 38);
   oled1.print("SSID: ");
-  oled1.println(WIFI_SSID);
+  oled1.print(WIFI_SSID);
 
-  if (status == WL_CONNECTED) {
+  if (WiFi.status() == WL_CONNECTED) {
     int rssi = WiFi.RSSI();
+
+    oled1.setCursor(0, 49);
     oled1.print("Signal: ");
     oled1.print(rssi);
-    oled1.println(" dBm");
+    oled1.print(" dBm");
+
+    oled1.setCursor(0, 60);
     oled1.print("Quality: ");
-    oled1.println(signalLabel(rssi));
+    oled1.print(signalLabel(rssi));
+
   } else {
-    oled1.println("Retrying every 10s");
+    oled1.setCursor(0, 49);
+    oled1.print("Retrying every 10s");
   }
-  oled1.display();
+
+  oled1.sendBuffer();
 }
 
 // OLED 2: the four things DHCP gave us
 void drawScreen2() {
-  oled2.clearDisplay();
-  oled2.setTextSize(2);
-  oled2.setCursor(0, 0);
-  oled2.println("NETWORK");
+  oled2.clearBuffer();
 
-  oled2.setTextSize(1);
-  oled2.setCursor(0, 20);
+  // Title
+  oled2.setFont(u8g2_font_ncenB14_tr);
+  oled2.setCursor(0, 14);
+  oled2.print("NETWORK");
+
+  // Information
+  oled2.setFont(u8g2_font_6x10_tf);
+
   if (WiFi.status() == WL_CONNECTED) {
-    oled2.print("IP:  ");  oled2.println(WiFi.localIP().toString());
-    oled2.print("GW:  ");  oled2.println(WiFi.gatewayIP().toString());
-    oled2.print("MASK:");  oled2.println(WiFi.subnetMask().toString());
-    oled2.print("DNS: ");  oled2.println(WiFi.dnsIP(0).toString());
+
+    oled2.setCursor(0, 27);
+    oled2.print("IP: ");
+    oled2.print(WiFi.localIP().toString());
+
+    oled2.setCursor(0, 38);
+    oled2.print("GW: ");
+    oled2.print(WiFi.gatewayIP().toString());
+
+    oled2.setCursor(0, 49);
+    oled2.print("MASK: ");
+    oled2.print(WiFi.subnetMask().toString());
+
+    oled2.setCursor(0, 60);
+    oled2.print("DNS: ");
+    oled2.print(WiFi.dnsIP(0).toString());
+
   } else {
-    oled2.println("Waiting for DHCP...");
+
+    oled2.setCursor(0, 27);
+    oled2.print("Waiting for DHCP...");
+
   }
-  oled2.display();
+
+  oled2.sendBuffer();
 }
 
 // OLED 3: device identity and connection history
 void drawScreen3() {
-  char line[32];
 
   oled3.clearBuffer();
-  oled3.setFont(u8g2_font_ncenB14_tr);
-  oled3.drawStr(0, 14, "DEVICE");
 
+  // Title
+  oled3.setFont(u8g2_font_ncenB14_tr);
+  oled3.setCursor(0, 14);
+  oled3.print("DEVICE");
+
+  // Information
   oled3.setFont(u8g2_font_6x10_tf);
-  oled3.drawStr(0, 26, WiFi.macAddress().c_str());
+
+  oled3.setCursor(0, 27);
+  oled3.print(WiFi.macAddress());
 
   if (WiFi.status() == WL_CONNECTED) {
-    snprintf(line, sizeof(line), "Channel: %d", (int)WiFi.channel());
-    oled3.drawStr(0, 37, line);
-    String up = String("Up: ") + formatDuration(millis() - connectedSince);
-    oled3.drawStr(0, 48, up.c_str());
+
+    oled3.setCursor(0, 38);
+    oled3.print("Channel: ");
+    oled3.print(WiFi.channel());
+
+    oled3.setCursor(0, 49);
+    oled3.print("Up Time: ");
+    oled3.print(formatDuration(millis() - connectedSince));
+
   } else {
-    oled3.drawStr(0, 37, "Not connected");
+
+    oled3.setCursor(0, 38);
+    oled3.print("Not connected");
+
   }
 
-  snprintf(line, sizeof(line), "Drops: %d", disconnectCount);
-  oled3.drawStr(0, 59, line);
+  oled3.setCursor(0, 60);
+  oled3.print("Drops: ");
+  oled3.print(disconnectCount);
+
   oled3.sendBuffer();
 }
 
@@ -271,26 +318,15 @@ void setup() {
   }
 
   // ------------ Initialize OLED 1 --------------
-  I2C_1.begin(21, 22, 400000);
-  //Failure message for OLED 1
-  if (!oled1.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    Serial.println("OLED 1 failed to start - check wiring");
-  }
-  oled1.setTextColor(SSD1306_WHITE);
-  
+  oled1.setBusClock(400000);
+  oled1.begin();
 
   // ------------- Initialize OLED 2 ---------------
-  I2C_2.begin(18, 19, 400000);
-  //Failure message for OLED 2
-  if (!oled2.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    Serial.println("OLED 2 failed to start - check wiring");
-  }
-  oled2.setTextColor(SSD1306_WHITE);
+  oled2.begin();
 
   // ------------ Initialize OLED 3; software I2C -------------
-  oled3.setI2CAddress(0x3C * 2);
   oled3.begin();
-  
+
   startWiFi();
 }
 
@@ -316,20 +352,17 @@ void loop() {
     lastScreen1 = millis();
     drawScreen1();
   }
-  handleButton();
 
   // OLED 2: refresh every second
   if (millis() - lastScreen2 >= 1000) {
     lastScreen2 = millis();
     drawScreen2();
   }
-  handleButton();
 
   // OLED 3: refresh every second
   if (millis() - lastScreen3 >= 1000) {
     lastScreen3 = millis();
     drawScreen3();
   }
-  handleButton();
 
 }
