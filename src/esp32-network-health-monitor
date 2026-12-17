@@ -1,91 +1,335 @@
-
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <U8g2lib.h>
+#include <WiFi.h>
+#include "secrets.h"
 
-// OLED 1: Hardware I2C
+// -------- OLED 1: Hardware I2C ---------
 TwoWire I2C_1 = TwoWire(0);
 Adafruit_SSD1306 oled1(128, 64, &I2C_1, -1);
 
-// OLED 2: Second hardware I2C controller
+// ------- OLED 2: Second hardware I2C ---------
 TwoWire I2C_2 = TwoWire(1);
 Adafruit_SSD1306 oled2(128, 64, &I2C_2, -1);
 
-// OLED 3: Software I2C
-U8G2_SSD1306_128X64_NONAME_F_SW_I2C oled3(
-  U8G2_R0,
-  33,  // SCL
-  32,  // SDA
-  U8X8_PIN_NONE
-);
+// ------- OLED 3: Software I2C ---------
+U8G2_SSD1306_128X64_NONAME_F_SW_I2C oled3(U8G2_R0, 33 /*SDA*/, 32 /*SCL*/, U8X8_PIN_NONE);
+
+//-------- LED + Button pin declarations ---------
+const int GREEN_LED  = 25;
+const int YELLOW_LED = 26;
+const int RED_LED    = 27;
+const int BUTTON     = 13;
+
+// ---------- Button debounce ----------
+bool lastButtonReading = HIGH;  
+bool buttonState = HIGH;        
+unsigned long lastDebounceTime = 0;     
+const unsigned long DEBOUNCE_MS = 50; 
+
+// ---------- Timing and thresholds ----------
+const unsigned long RECONNECT_INTERVAL_MS = 10000; // retry every 10 s while offline
+const unsigned long SCREEN_INTERVAL_MS    = 1000; // redraw screens once per second
+const int WEAK_SIGNAL_DBM = -70;  // below this, the signal counts as weak
+
+// ---------- Wi-Fi tracking ----------
+bool wasConnected = false;
+unsigned long lastReconnectAttempt = 0;
+unsigned long lastScreenUpdate = 0;
+unsigned long connectedSince = 0;
+int disconnectCount = 0;
+
+// ------------ Screen Updates -----------
+unsigned long lastScreen1 = 0;
+unsigned long lastScreen2 = 333;
+unsigned long lastScreen3 = 666;
+unsigned long lastLedUpdate = 0;
+
+// ============== HELPER METHODS ================
+
+// --------- Turn on exactly one LED and turn the other two off ---------
+void showLed(int which) {
+  digitalWrite(GREEN_LED,  which == 0 ? HIGH : LOW);
+  digitalWrite(YELLOW_LED, which == 1 ? HIGH : LOW);
+  digitalWrite(RED_LED,    which == 2 ? HIGH : LOW);
+}
+
+// ------------ Convert WIFI connection status into text -------------
+const char* statusText(wl_status_t status){
+  switch(status){
+    case WL_CONNECTED: return "CONNECTED";
+    case WL_NO_SSID_AVAIL: return "NETWORK NOT FOUND";
+    case WL_CONNECT_FAILED: return "CONNECT FAILED";
+    case WL_CONNECTION_LOST: return "CONNECTION LOST";
+    case WL_DISCONNECTED: return "DISCONNECTED";
+    case WL_IDLE_STATUS: return "IDLE";
+
+    default: return "UNKNOWN";
+  }
+}
+
+// ----------- Convert signal strengh into words -------------
+const char* signalLabel(int rssi){ // rssi is negative value; closer to zero = better signal strength
+  if (rssi >= -50) return "Excellent";
+  if (rssi >= -60) return "Good";
+  if (rssi >= WEAK_SIGNAL_DBM) return "Fair"; //WEAK_SIGNAL_DBM declared above (-70)
+  return "Poor";
+}
+
+// ----------- Turn milliseconds into text like "1h 05m 09s" ------------
+String formatDuration(unsigned long ms) {
+  unsigned long totalSeconds = ms / 1000;
+  unsigned long hours = totalSeconds / 3600;
+  unsigned long minutes = (totalSeconds % 3600) / 60;
+  unsigned long seconds = totalSeconds % 60;
+  char buffer[20];
+  snprintf(buffer, sizeof(buffer), "%luh %02lum %02lus", hours, minutes, seconds);
+
+  return String(buffer);
+}
+
+// Print everything we know about the connection to the Serial Monitor
+void printNetworkReport() {
+  Serial.println("----- Network report -----");
+  Serial.printf("Status:  %s\n", statusText(WiFi.status()));
+  Serial.printf("SSID:    %s\n", WIFI_SSID);
+  Serial.printf("MAC:     %s\n", WiFi.macAddress().c_str());
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.printf("IP:      %s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("Gateway: %s\n", WiFi.gatewayIP().toString().c_str());
+    Serial.printf("Subnet:  %s\n", WiFi.subnetMask().toString().c_str());
+    Serial.printf("DNS:     %s\n", WiFi.dnsIP(0).toString().c_str());
+    Serial.printf("RSSI:    %d dBm (%s)\n", (int)WiFi.RSSI(), signalLabel(WiFi.RSSI()));
+    Serial.printf("Channel: %d\n", (int)WiFi.channel());
+    Serial.printf("Connected for: %s\n", formatDuration(millis() - connectedSince).c_str());
+  }
+  Serial.printf("Drops:   %d\n", disconnectCount);
+  Serial.println("--------------------------");
+}
+
+// ================ WIFI ===================
+void startWiFi(){
+  WiFi.setHostname("Omair's ESP-32");
+  WiFi.mode(WIFI_STA); //station mode: only join network; DO NOT create one
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  lastReconnectAttempt = millis();
+  Serial.printf("Connecting to %s...\n", WIFI_SSID);
+}
+
+// check connections and disconnections and reattmpt connection if failure is present
+void checkWiFi(){
+  bool connected = (WiFi.status() == WL_CONNECTED); // true if connected to WIFI
+  
+  //just connected for the first time
+  if(connected && !wasConnected){
+    connectedSince = millis();
+    Serial.println("WiFi connected successfully!");
+    printNetworkReport();
+  }
+
+  //Just disconnected
+  if(!connected && wasConnected){
+    disconnectCount++;
+    lastReconnectAttempt = millis();
+    Serial.println("WiFi connection lost");
+  }
+
+  wasConnected = connected;
+  
+  // Still offline: try again every RECONNECT_INTERVAL_MS
+  if (!connected && millis() - lastReconnectAttempt >= RECONNECT_INTERVAL_MS) {
+    Serial.println("Still offline - retrying Wi-Fi...");
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    lastReconnectAttempt = millis();
+  }
+}
+
+// Green = connected with good signal, yellow = weak signal, red = offline
+void updateLeds() {
+  if (WiFi.status() != WL_CONNECTED) {
+    showLed(2); //RED
+  } else if (WiFi.RSSI() < WEAK_SIGNAL_DBM) {
+    showLed(1); //YELLOW
+  } else {
+    showLed(0); //GREEN
+  }
+}
+
+// ================= Screens =================
+
+// OLED 1: connection status and signal strength
+void drawScreen1() {
+  wl_status_t status = WiFi.status();
+
+  oled1.clearDisplay();
+  oled1.setTextSize(2);
+  oled1.setCursor(0, 0);
+  oled1.println("WI-FI");          // header fills the yellow strip
+
+  oled1.setTextSize(1);
+  oled1.setCursor(0, 20);
+  oled1.println(statusText(status));
+  oled1.print("SSID: ");
+  oled1.println(WIFI_SSID);
+
+  if (status == WL_CONNECTED) {
+    int rssi = WiFi.RSSI();
+    oled1.print("Signal: ");
+    oled1.print(rssi);
+    oled1.println(" dBm");
+    oled1.print("Quality: ");
+    oled1.println(signalLabel(rssi));
+  } else {
+    oled1.println("Retrying every 10s");
+  }
+  oled1.display();
+}
+
+// OLED 2: the four things DHCP gave us
+void drawScreen2() {
+  oled2.clearDisplay();
+  oled2.setTextSize(2);
+  oled2.setCursor(0, 0);
+  oled2.println("NETWORK");
+
+  oled2.setTextSize(1);
+  oled2.setCursor(0, 20);
+  if (WiFi.status() == WL_CONNECTED) {
+    oled2.print("IP:  ");  oled2.println(WiFi.localIP().toString());
+    oled2.print("GW:  ");  oled2.println(WiFi.gatewayIP().toString());
+    oled2.print("MASK:");  oled2.println(WiFi.subnetMask().toString());
+    oled2.print("DNS: ");  oled2.println(WiFi.dnsIP(0).toString());
+  } else {
+    oled2.println("Waiting for DHCP...");
+  }
+  oled2.display();
+}
+
+// OLED 3: device identity and connection history
+void drawScreen3() {
+  char line[32];
+
+  oled3.clearBuffer();
+  oled3.setFont(u8g2_font_ncenB14_tr);
+  oled3.drawStr(0, 14, "DEVICE");
+
+  oled3.setFont(u8g2_font_6x10_tf);
+  oled3.drawStr(0, 26, WiFi.macAddress().c_str());
+
+  if (WiFi.status() == WL_CONNECTED) {
+    snprintf(line, sizeof(line), "Channel: %d", (int)WiFi.channel());
+    oled3.drawStr(0, 37, line);
+    String up = String("Up: ") + formatDuration(millis() - connectedSince);
+    oled3.drawStr(0, 48, up.c_str());
+  } else {
+    oled3.drawStr(0, 37, "Not connected");
+  }
+
+  snprintf(line, sizeof(line), "Drops: %d", disconnectCount);
+  oled3.drawStr(0, 59, line);
+  oled3.sendBuffer();
+}
+
+// ================= Button =================
+
+// Your debounce code: a press prints a full network report
+void handleButton() {
+  bool reading = digitalRead(BUTTON);
+
+  if (reading != lastButtonReading) {
+    lastDebounceTime = millis();
+    lastButtonReading = reading;
+  }
+
+  if (millis() - lastDebounceTime >= DEBOUNCE_MS && reading != buttonState) {
+    buttonState = reading;
+    if (buttonState == LOW) {
+      printNetworkReport();
+    }
+  }
+}
+
+// ========================================
+// =============== SETUP ==================
+// ========================================
 
 void setup() {
   Serial.begin(115200);
 
-  // Initialize OLED 1
+  //Initialize LED Pins
+  pinMode(GREEN_LED, OUTPUT);
+  pinMode(YELLOW_LED, OUTPUT);
+  pinMode(RED_LED, OUTPUT);
+  pinMode(BUTTON, INPUT_PULLUP);
+
+  // Self-test: light each LED for half a second
+  for (int i = 0; i < 3; i++) {
+    showLed(i);
+    delay(500);
+  }
+
+  // ------------ Initialize OLED 1 --------------
   I2C_1.begin(21, 22, 400000);
-
-  oled1.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-
   //Failure message for OLED 1
   if (!oled1.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
     Serial.println("OLED 1 failed to start - check wiring");
   }
-
-  oled1.clearDisplay();
   oled1.setTextColor(SSD1306_WHITE);
-  oled1.setTextSize(2);
-  oled1.setCursor(0, 20);
-  oled1.println("OLED 1");
-  oled1.display();
+  
 
-  // Initialize OLED 2
+  // ------------- Initialize OLED 2 ---------------
   I2C_2.begin(18, 19, 400000);
-
-  oled2.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-
   //Failure message for OLED 2
   if (!oled2.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
     Serial.println("OLED 2 failed to start - check wiring");
   }
-
-  oled2.clearDisplay();
   oled2.setTextColor(SSD1306_WHITE);
-  oled2.setTextSize(2);
-  oled2.setCursor(0, 20);
-  oled2.println("OLED 2");
-  oled2.display();
 
-  // Initialize OLED 3
+  // ------------ Initialize OLED 3; software I2C -------------
   oled3.setI2CAddress(0x3C * 2);
   oled3.begin();
-  oled3.clearBuffer();
-  oled3.setFont(u8g2_font_ncenB14_tr);
-  oled3.drawStr(0, 30, "OLED 3");
-  oled3.sendBuffer();
-
-  delay(2000);
+  
+  startWiFi();
 }
 
+// ============================================
+// =================== LOOP ===================
+// ============================================
 void loop() {
+  handleButton();
 
-  // Update OLED 1
-  oled1.clearDisplay();
-  oled1.setCursor(0, 20);
-  oled1.println("HELLO");
-  oled1.display();
+  checkWiFi();
 
-  // Update OLED 2
-  oled2.clearDisplay();
-  oled2.setCursor(0, 20);
-  oled2.println("ESP32");
-  oled2.display();
+  //Update LEDs once per second
+  if (millis() - lastLedUpdate >= 1000){
+    lastLedUpdate = millis();
+    updateLeds();
+  }
 
-  // Update OLED 3
-  oled3.clearBuffer();
-  oled3.drawStr(0, 30, "WORLD");
-  oled3.sendBuffer();
+  // ----------- OLED Refreshes ------------
+  // Refreshes at different parts of the second so button presses are not delayed
 
-  delay(500);
+  // OLED 1: refresh every second
+  if (millis() - lastScreen1 >= 1000) {
+    lastScreen1 = millis();
+    drawScreen1();
+  }
+  handleButton();
+
+  // OLED 2: refresh every second
+  if (millis() - lastScreen2 >= 1000) {
+    lastScreen2 = millis();
+    drawScreen2();
+  }
+  handleButton();
+
+  // OLED 3: refresh every second
+  if (millis() - lastScreen3 >= 1000) {
+    lastScreen3 = millis();
+    drawScreen3();
+  }
+  handleButton();
+
 }
