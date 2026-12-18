@@ -2,6 +2,8 @@
 #include <WiFi.h>
 #include "secrets.h" // contains WiFi SSID and password
 #include <ESPping.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 // -------- OLED 1: Hardware I2C ---------
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled1(U8G2_R0, /* reset=*/ U8X8_PIN_NONE, /* clock=*/ 22, /* data=*/ 21);
@@ -18,11 +20,9 @@ const int YELLOW_LED = 26;
 const int RED_LED    = 27;
 const int BUTTON     = 13;
 
-// ---------- Button debounce ----------
-bool lastButtonReading = HIGH;  
-bool buttonState = HIGH;        
-unsigned long lastDebounceTime = 0;     
+// ---------- Button debounce ----------    
 const unsigned long DEBOUNCE_MS = 50; 
+volatile int pressCount = 0;
 
 // ---------- Timing and thresholds ----------
 const unsigned long RECONNECT_INTERVAL_MS = 10000; // retry every 10 s while offline
@@ -32,19 +32,26 @@ const int WEAK_SIGNAL_DBM = -70;  // below this, the signal counts as weak
 // ---------- Wi-Fi tracking ----------
 bool wasConnected = false;
 unsigned long lastReconnectAttempt = 0;
-unsigned long lastScreenUpdate = 0;
 unsigned long connectedSince = 0;
 int disconnectCount = 0;
 
 // ------------ Screen Updates -----------
-unsigned long lastScreen1 = 0;
-unsigned long lastScreen2 = 333;
-unsigned long lastScreen3 = 666;
 unsigned long lastLedUpdate = 0;
+unsigned long lastScreenUpdate = 0;
 
-// ---------------- Ping -------------------
-bool ok = Ping.ping(WiFi.gatewayIP(), 1);   // send 1 ping; true if a reply came back
-float ms = Ping.averageTime();               // round-trip time in milliseconds (latency)
+// ----------- Global ping and gateway instance -----------
+SemaphoreHandle_t resultsMutex;
+
+// ----------- Ping results struct ------------
+struct PingResults{
+  bool pingSuccess = false;
+  float latency = 0.0;
+  unsigned long measuredAt = 0;
+  unsigned int pingsSent = 0;
+  unsigned int pingsRecieved = 0;
+}; 
+
+PingResults gatewayResults;
 
 // ============== HELPER METHODS ================
 
@@ -101,6 +108,18 @@ void printNetworkReport() {
     Serial.printf("Subnet:  %s\n", WiFi.subnetMask().toString().c_str());
     Serial.printf("DNS:     %s\n", WiFi.dnsIP(0).toString().c_str());
     Serial.printf("RSSI:    %d dBm (%s)\n", (int)WiFi.RSSI(), signalLabel(WiFi.RSSI()));
+    if (xSemaphoreTake(resultsMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+      PingResults snapshot = gatewayResults;
+      xSemaphoreGive(resultsMutex);
+
+      if (snapshot.measuredAt == 0) {
+        Serial.println("Ping:    Not measured yet");
+      } else if (snapshot.pingSuccess) {
+        Serial.printf("Ping:    %.1f ms\n", snapshot.latency);
+      } else {
+        Serial.println("Ping:    TIMEOUT");
+      }
+    }
     Serial.printf("Channel: %d\n", (int)WiFi.channel());
     Serial.printf("Connected for: %s\n", formatDuration(millis() - connectedSince).c_str());
   }
@@ -112,6 +131,7 @@ void printNetworkReport() {
 void startWiFi(){
   WiFi.setHostname("omair-esp-32");
   WiFi.mode(WIFI_STA); //station mode: only join network; DO NOT create one
+  WiFi.setSleep(false);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   lastReconnectAttempt = millis();
   Serial.printf("Connecting to %s...\n", WIFI_SSID);
@@ -221,19 +241,48 @@ void drawScreen2() {
     oled2.print("GW: ");
     oled2.print(WiFi.gatewayIP().toString());
 
+    /*
     oled2.setCursor(0, 49);
     oled2.print("MASK: ");
     oled2.print(WiFi.subnetMask().toString());
+    */
+
+    // Copy shared ping results while holding mutex
+    PingResults snapshot;
+
+    if (xSemaphoreTake(resultsMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+      snapshot = gatewayResults;
+      xSemaphoreGive(resultsMutex);
+
+      oled2.setCursor(0, 49);
+      oled2.print("Ping: ");
+
+      if (snapshot.measuredAt == 0) {
+        oled2.print("--");
+      }
+      else if (!snapshot.pingSuccess) {
+        oled2.print("TIMEOUT");
+      }
+      else {
+        oled2.print(snapshot.latency, 1);
+        oled2.print(" ms");
+      }
+
+    } else {
+      oled2.setCursor(0, 49);
+      oled2.print("Ping: busy");
+    }
 
     oled2.setCursor(0, 60);
     oled2.print("DNS: ");
     oled2.print(WiFi.dnsIP(0).toString());
 
   } else {
-
     oled2.setCursor(0, 27);
     oled2.print("Waiting for DHCP...");
-
+    
+    oled2.setCursor(0, 49);
+    oled2.print("Ping: no Wi-Fi");
   }
 
   oled2.sendBuffer();
@@ -281,22 +330,31 @@ void drawScreen3() {
 
 // ================= Button =================
 
-// Your debounce code: a press prints a full network report
-void handleButton() {
-  bool reading = digitalRead(BUTTON);
+void buttonTask(void *parameter){
 
-  if (reading != lastButtonReading) {
-    lastDebounceTime = millis();
-    lastButtonReading = reading;
-  }
+  bool lastButtonReading = HIGH;  
+  bool buttonState = HIGH;        
+  unsigned long lastDebounceTime = 0;
 
-  if (millis() - lastDebounceTime >= DEBOUNCE_MS && reading != buttonState) {
-    buttonState = reading;
-    if (buttonState == LOW) {
-      printNetworkReport();
+  for(;;){
+
+    bool reading = digitalRead(BUTTON);
+
+    if (reading != lastButtonReading) {
+      lastDebounceTime = millis();
+      lastButtonReading = reading;
     }
-  }
+
+    if (millis() - lastDebounceTime >= DEBOUNCE_MS && reading != buttonState) {
+      buttonState = reading;
+      if (buttonState == LOW) {
+        pressCount++;
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  } 
 }
+
 
 // ========================================
 // =============== SETUP ==================
@@ -310,6 +368,9 @@ void setup() {
   pinMode(YELLOW_LED, OUTPUT);
   pinMode(RED_LED, OUTPUT);
   pinMode(BUTTON, INPUT_PULLUP);
+
+  //create button task on core 1, priority 2
+  xTaskCreatePinnedToCore(buttonTask, "button", 2048, NULL, 2, NULL, 1);
 
   // Self-test: light each LED for half a second
   for (int i = 0; i < 3; i++) {
@@ -327,14 +388,75 @@ void setup() {
   // ------------ Initialize OLED 3; software I2C -------------
   oled3.begin();
 
+  // ----------- Start WiFi -------------
   startWiFi();
+
+  // Ping mutex
+  resultsMutex = xSemaphoreCreateMutex();
+
+  if (resultsMutex == NULL){
+    Serial.println("ERROR: Failed to create results mutex!");
+    
+    //delay 1 second after NULL
+    while(true){
+      delay(1000);
+    }
+    
+  }
+
+  // Create ping task on core 0, priority 1
+  xTaskCreatePinnedToCore(pingTask, "ping", 8192, NULL, 1, NULL, 0);
 }
+
+// ---------------- Ping Task -----------------
+void pingTask(void *parameter) {  
+  for (;;) {
+
+    // Skip pinging if Wi-Fi is disconnected
+    if (WiFi.status() != WL_CONNECTED) {
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      continue;
+    }
+
+    // Ping the gateway
+    bool ok = Ping.ping(WiFi.gatewayIP(), 1);
+
+    float ms = 0.0;
+
+    if(ok) {
+      ms = Ping.averageTime();
+    }
+    
+    if(xSemaphoreTake(resultsMutex, portMAX_DELAY) == pdTRUE){
+
+      gatewayResults.pingSuccess = true;
+      gatewayResults.measuredAt = millis();
+      gatewayResults.pingsSent++;
+
+      if(ok){
+        gatewayResults.latency = ms;
+        gatewayResults.pingsRecieved++;
+      }
+
+      xSemaphoreGive(resultsMutex);
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(2000));
+  }
+}
+
 
 // ============================================
 // =================== LOOP ===================
 // ============================================
 void loop() {
-  handleButton();
+
+  static int handledPresses = 0;
+
+  while(pressCount > handledPresses){
+    printNetworkReport();
+    handledPresses++;
+  }
 
   checkWiFi();
 
@@ -345,24 +467,11 @@ void loop() {
   }
 
   // ----------- OLED Refreshes ------------
-  // Refreshes at different parts of the second so button presses are not delayed
+  if (millis() - lastScreenUpdate >= SCREEN_INTERVAL_MS) {
+    lastScreenUpdate = millis();
 
-  // OLED 1: refresh every second
-  if (millis() - lastScreen1 >= 1000) {
-    lastScreen1 = millis();
     drawScreen1();
-  }
-
-  // OLED 2: refresh every second
-  if (millis() - lastScreen2 >= 1000) {
-    lastScreen2 = millis();
     drawScreen2();
-  }
-
-  // OLED 3: refresh every second
-  if (millis() - lastScreen3 >= 1000) {
-    lastScreen3 = millis();
     drawScreen3();
   }
-
 }
