@@ -258,16 +258,17 @@ void updateOutageTracker() {
 
   xSemaphoreGive(resultsMutex);
 
-  // Wait until health has been evaluated for the first time
+  // Wait until Wi-Fi has connected at least once
+  // and health has been evaluated for the first time
   if (!outageTrackingInitialized) {
 
-    if (healthSnapshot == UNKNOWN) {
+    if (!wasConnected || healthSnapshot == UNKNOWN) {
       return;
     }
 
     outageTrackingInitialized = true;
     uptimeStartTime = millis();
-  }  
+  }
 
   // Start a new outage when health transitions to OFFLINE
   if (healthSnapshot == OFFLINE && !outageActive) {
@@ -1509,12 +1510,12 @@ void drawOutageHistoryScreen(U8G2 &d) {
     );
 
     snprintf(row, sizeof(row),
-             "%s | %s | %s",
+             "%s  |  %s  |  %s",
              agoText,
              durationText,
              record.cause);
 
-    d.drawStr(0, 47 + (i * 6), row);
+    d.drawStr(0, 49 + (i * 6), row);
   }
 
   if (outageCount == 0) {
