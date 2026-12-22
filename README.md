@@ -100,13 +100,13 @@ The rules are checked from top to bottom, and the first match wins. Local causes
 | 7 | Any target is DEGRADED, or Wi-Fi signal is below -70 dBm | `DEGRADED` | Yellow |
 | 8 | None of the above | `INTERNET OK` | Green |
  
-The LEDs always show overall health, whichever page is on screen. When the health state changes, the new color blinks three times.
+The LEDs always show overall health, regardless of which page is on screen. When the health state changes, the new color blinks three times.
 
 ## Software architecture
  
 The firmware runs three FreeRTOS tasks across the ESP32's two cores.
  
-- **Why it is split this way?** A ping blocks until a reply arrives or it times out, which takes about a second. If all three targets are down, one round takes several seconds. In a single loop, that would freeze the screens and the button during an outage. Running the pings on their own core keeps the display responsive.
+- **Why is it split this way?** A ping blocks until a reply arrives or it times out, which takes about a second. If all three targets are down, one round takes several seconds. In a single loop, that would freeze the screens and the button during an outage. Running the pings on their own core keeps the display responsive.
 - **Why does the button have its own task?** Redrawing three screens takes time. A separate, higher-priority task counts presses during a redraw, so none are missed.
 - **How is data shared safely?** A mutex stops one task from reading results while another is halfway through writing them. The ping task never holds the mutex while waiting for a reply; it holds it only while storing results and updating health. The display code copies what it needs, releases the mutex, and then draws from the copy.
 - **How is history stored?** Each target has a 128-entry ring buffer. New results overwrite the oldest ones, so memory use stays fixed for as long as the device runs.
@@ -177,10 +177,10 @@ The ESP32 network health monitor was also converted into a KiCad schematic to po
  
    | Library | Author | Tested version |
    |---|---|---|
-   | U8g2 | oliver | Latest |
-   | ESPping | dvarrel | Latest |
+   | U8g2 | oliver | 2.36.19 |
+   | ESPping | dvarrel | 1.0.5 |
  
-   Tested with the ESP32 board package's latest version.
+   Tested with ESP32 board package version 4.0.0
 5. **Clone this repository:**
    ```
    git clone https://github.com/omairionz/ESP32-Network-Health-Monitor.git
@@ -189,11 +189,12 @@ The ESP32 network health monitor was also converted into a KiCad schematic to po
    ```cpp
    #pragma once
 
-   const char* WIFI_SSID "WIFI_SSID";
-   const char* WIFI_PASSWORD "WIFI_PASSWORD";
+   const char* WIFI_SSID = "WIFI_SSID";
+   const char* WIFI_PASSWORD = "WIFI_PASSWORD";
    ```
    The network must be 2.4 GHz.
 7. **Upload.** Open `esp32-network-health-monitor.ino`, select **ESP32 Dev Module** and your port, and click **Upload**.
+8. When opening `esp32-network-health-monitor.ino`, the Arduino IDE may ask to create a new folder with the same name. Proceed.
  
 On startup, the green, yellow, and red LEDs each light for half a second as a self-test. Connection details are printed to the Serial Monitor at 115200 baud.
 
@@ -203,7 +204,6 @@ On startup, the green, yellow, and red LEDs each light for half a second as a se
 - **DNS failures aren't separated from Google failures.** Both appear as `GOOGLE UNREACHABLE`. A cached DNS result can also briefly hide a DNS problem.
 - **Sampling slows during outages.** When every ping times out, samples are about 3 seconds apart instead of 2, or longer if a DNS lookup is slow to fail.
 - **The outage log is lost on reboot.** Nothing is saved to flash memory, and only the last three outages are listed.
-- **Startup is logged as an outage.** The time spent joining Wi-Fi after power-on is recorded as a short `WIFI` outage.
 - **2.4 GHz Wi-Fi only.** The ESP32 has no 5 GHz radio.
 - **No enterprise Wi-Fi.** Networks that need a username and password, such as eduroam, are not supported.
  
