@@ -2,9 +2,16 @@
 
 An ESP32 device that continuously monitors a home network and diagnoses whether problems are local, ISP-related, or DNS-related.
 
-<p align="center">
-  <img src="docs/images/Page_1.jpg" alt="Breadboard Network Monitor displaying network information." width="100%">
-</p>
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/Page_1.jpg" width="100%" alt="Breadboard Network Monitor displaying network information." />
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/Perfboard_Front.jpg" width="100%" alt="Perfboard Network Monitor displaying latency information." />
+    </td>
+  </tr>
+</table>
 
 ## What it does
 - Pings three targets every 2 seconds: The Gateway (router), `1.1.1.1` (Cloudflare), and `google.com`.
@@ -137,18 +144,52 @@ The build powered off, showing the ESP32, three OLEDs, LEDs, button, and wiring.
  
 The OLEDs are powered from the ESP32's 3.3 V pin, and all grounds are connected together.
  
-### Parts
+### Parts for Breadboard Build
  
 | Qty | Part |
 |---|---|
 | 1 | ESP32 development board (30-pin, USB-C) |
 | 3 | 0.96" SSD1306 OLED, 128x64, I2C |
 | 3 | LED (green, yellow, red) |
-| 3 | 220 Ω resistor |
-| 1 | Push button |
-| | Breadboards, jumper wires, and a USB data cable |
+| 3 | 330 Ω resistor |
+| 1 | Tactile Push button |
+| 2 | Breadboard |
+| 1 | Jumper Wire Kit |
+| 1 | USB-C data cable |
+
+### Parts for Perfboard Build
+ 
+| Qty | Part |
+|---|---|
+| 1 | ESP32 development board (30-pin, USB-C) |
+| 3 | 0.96" SSD1306 OLED, 128x64, I2C |
+| 3 | LED (green, yellow, red) |
+| 3 | 330 Ω resistor |
+| 1 | Tactile Push button |
+| 1 | 7x9 cm Perfboard |
+| 1 | Hookwire set OR jumper wires from kit |
+| 1 | Soldering kit |
+| 1 | USB-C data cable |
+| 1 | USB-C Wall Charger (optional) |
 
 See the [Bill of Materials](hardware/BOM.md) for more details.
+
+### Perfboard
+
+The same breadboard network monitor built on a perfboard.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/Perfboard_Front.jpg" width="100%" alt="Perfboard Network Monitor displaying latency information." />
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/Perfboard_Back.jpg" width="100%" alt="Backside of the Perfboard build displaying wiring and connections." />
+    </td>
+  </tr>
+</table>
+
+It can be connected to any outlet or power source, as long as the ESP32 is connected via USB-C.
  
 ### KiCad
 
@@ -163,6 +204,9 @@ The ESP32 network health monitor was also converted into a KiCad schematic to po
 **Three screens with the same address.** All three OLEDs use I2C address `0x3C`. Two devices with the same address can't be controlled separately on one bus, so each screen has its own pair of pins.
  
 **One hardware bus, two software buses.** The ESP32 has two hardware I2C controllers, so the original plan was to use both. The second screen stayed blank because U8g2's second hardware bus was not supported on this setup. OLEDs 2 and 3 now use software I2C, where the CPU toggles the pins itself. The trade-off is slower redraws and more CPU time. That is acceptable here because the screens refresh once per second and the pings run on the other core.
+
+**Modular.** The ESP32 and all three OLED displays are mounted to the perfboard using female socket headers, allowing each module to be easily removed for updates, maintenance, or replacement.
+
  
 ## Build it yourself
  
