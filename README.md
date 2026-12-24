@@ -16,7 +16,7 @@ An ESP32 device that continuously monitors a home network and diagnoses whether 
 ## What it does
 - Pings three targets every 2 seconds: The Gateway (router), `1.1.1.1` (Cloudflare), and `google.com`.
 - Names the likely location and reason for a failure by comparing which targets respond and which do not.
-- Shows the live results on three OLED screens across four pages, totalling 12 individual pages, with red, yellow, and green LEDs for overall health.
+- Shows the live results on three OLED screens across four pages with red, yellow, and green LEDs for overall health.
 - Logs network outages with their duration and cause, and attempts to reconnect to WiFi automatically.
 
 ## How it diagnoses problems
@@ -123,7 +123,7 @@ The firmware runs three FreeRTOS tasks across the ESP32's two cores.
 The build powered off, showing the ESP32, three OLEDs, LEDs, button, and wiring.
 
 <p align="center">
-  <img src="docs/images/Off.jpg" alt="The build powered off, showing the ESP32, three OLEDs, LEDs, button, and wiring." width="100%">
+  <img src="docs/images/Off.jpg" alt="The breadboard build powered off, showing the ESP32, three OLEDs, LEDs, button, and wiring." width="100%">
 </p>
 
 ### Pin map
@@ -167,6 +167,7 @@ The OLEDs are powered from the ESP32's 3.3 V pin, and all grounds are connected 
 | 3 | 330 Ω resistor |
 | 1 | Tactile Push button |
 | 1 | 7x9 cm Perfboard |
+| 2 | 40-pin female socket headers |
 | 1 | Hookwire set OR jumper wires from kit |
 | 1 | Soldering kit |
 | 1 | USB-C data cable |
@@ -189,8 +190,8 @@ The same breadboard network monitor built on a perfboard.
   </tr>
 </table>
 
-It can be connected to any outlet or power source, as long as the ESP32 is connected via USB-C.
- 
+Powered over USB-C from a computer or any 5V USB wall charger.
+
 ### KiCad
 
 The ESP32 network health monitor was also converted into a KiCad schematic to potentially design and manufacture a PCB.
@@ -238,7 +239,7 @@ The ESP32 network health monitor was also converted into a KiCad schematic to po
    ```
    The network must be 2.4 GHz.
 7. **Upload.** Open `esp32-network-health-monitor.ino`, select **ESP32 Dev Module** and your port, and click **Upload**.
-8. When opening `esp32-network-health-monitor.ino`, the Arduino IDE may ask to create a new folder with the same name. Proceed.
+8. **Note** The firmware must be in `esp32-network-health-monitor/esp32-network-health-monitor.ino`. In essence, the folder of the file must match the filename.
  
 On startup, the green, yellow, and red LEDs each light for half a second as a self-test. Connection details are printed to the Serial Monitor at 115200 baud.
 
