@@ -2,7 +2,7 @@
 
 Bill of materials for the ESP32 Network Health Monitor breadboard prototype.
 
-## Components
+## KiCad Schematic
 
 | KiCad reference | Qty. | Component | Specification / description |
 |---|---:|---|---|
@@ -16,21 +16,34 @@ Bill of materials for the ESP32 Network Health Monitor breadboard prototype.
 
 ## Breadboard and wiring
 
-| KiCad reference | Qty. | Item | Specification / description |
-|---|---:|---|---|
-| N/A | 2 | Solderless breadboards | 830-point breadboards. |
-| N/A | 1 set | Jumper wires | Breadboard jumper wires in suitable lengths. No Dupont connector leads are required. |
-| N/A | 1 | USB cable | USB-C data cable for powering and programming the ESP32 development board. |
+| Qty. | Item | Specification / description |
+|---|---|---|
+| 1 | ESP32 development board (30-pin, USB-C) | ESP-WROOM-32 module and USB-C connector (Hosyond ESP32 ESP-32S, CP2102) |
+| 3 | OLED display modules | 0.96-inch, 128 × 64 pixel, 4-pin I²C OLED modules |
+| 3 | LED (green, yellow, red) | Standard 3 mm or 5 mm indicator LED |
+| 3 | 330 Ω resistor | 330 Ω, ¼ W; one resistor in series with each external status LED |
+| 1 | Tactile Push button | Normally-open tactile pushbutton |
+| 2 | Solderless breadboards | ELEGOO 830-point breadboards |
+| 1 | Jumper Wire Kit| Breadboard jumper wires in suitable lengths. No Dupont connector leads are required |
+| 1 | USB Data Cable | USB-C data cable for powering and programming the ESP32 development board |
 
-## Optional items for a permanent build
+## Perfboards and Soldering
 
-| KiCad reference | Qty. | Item | Specification / description |
-|---|---:|---|---|
-| N/A | 1 | Perfboard | General-purpose prototyping PCB for a soldered version of the circuit. |
-| N/A | As needed | Hookup wire | 22–26 AWG insulated wire for permanent point-to-point connections. |
-| N/A | As needed | Pin headers | 2.54 mm breakaway headers, if removable module connections are desired. |
-| N/A | 1 | Enclosure | Project enclosure sized to fit the ESP32 board, displays, and final assembly. |
-| N/A | As needed | Mounting hardware | Standoffs and screws suitable for the selected enclosure and board. |
+| Qty. | Item | Specification / description |
+|---|---|---|
+| 1 | ESP32 development board (30-pin, USB-C) | ESP-WROOM-32 module and USB-C connector (Hosyond ESP32 ESP-32S, CP2102) |
+| 3 | OLED display modules | 0.96-inch, 128 × 64 pixel, 4-pin I²C OLED modules |
+| 3 | LED (green, yellow, red) | Standard 3 mm or 5 mm indicator LED |
+| 3 | 330 Ω resistor | 330 Ω, ¼ W; one resistor in series with each external status LED |
+| 1 | Tactile Push button | Normally-open tactile pushbutton |
+| 1 | 7x9 cm Perfboard | General-purpose prototyping PCB kit for a soldered version of the circuit |
+| 2 | Hookup wire | 22–26 AWG insulated wire for permanent point-to-point connections |
+| 2 | Female Pin headers | 2.54 mm breakaway headers, if removable module connections are desired (highly recommended) |
+| 1 | Soldering Kit | The kit should include a soldering iron, leaded or lead-free solder, solder sucker or desoldering wick, tweezers, rosin flux, a soldering stand, a wet sponge, and a wire stripper/cutter. You can also buy these items separately. |
+| 1 | USB Data Cable | USB-C data cable for powering and programming the ESP32 development board |
+| 1 | USB-C Wall Charger (optional) | USB-C wall charger to connect the monitor to a wall outlet |
+| 1 | Enclosure | 3D printed or prebuilt Project enclosure sized to fit the ESP32 board, displays, and final assembly |
+| As needed | Mounting hardware | Standoffs and screws suitable for the selected enclosure and board (optional) |
 
 ## Notes
 
@@ -39,16 +52,4 @@ Bill of materials for the ESP32 Network Health Monitor breadboard prototype.
 - The three OLED modules are separate items. Verify their exact controller, supply-voltage compatibility, and pin labels before wiring.
 - The breadboards, jumper wires, and USB cable are build supplies rather than individually placed schematic components, so they do not have KiCad reference designators.
 - Display references are shown as U2,U3,U4 and the pushbutton as SW1.
-
-## Purchasing checklist
-
-- [ ] 1 × 30-pin ESP-32S development board (U1)
-- [ ] 3 × 0.96-inch, 128 × 64 I²C OLED modules (U2,U3,U4)
-- [ ] 1 × red LED (D1_RED1)
-- [ ] 1 × yellow LED (D1_YELLOW1)
-- [ ] 1 × green LED (D1_GREEN1)
-- [ ] 3 × 330 Ω, ¼ W resistors (R1–R3)
-- [ ] 1 × normally-open momentary pushbutton (SW1)
-- [ ] 2 × 830-point solderless breadboards
-- [ ] 1 set of breadboard jumper wires (no Dupont leads)
-- [ ] 1 × USB-C data cable
+- Many of these components, including LEDs, resistors, and jumper wires, come inside of a bigger electronics kit. Otherwise, I would recommend buying the remaining components like the ESP32, OLEDs, and Perfboard, along with other equipment you may find useful, à la carte.
